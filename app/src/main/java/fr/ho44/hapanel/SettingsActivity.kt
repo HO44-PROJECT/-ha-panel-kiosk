@@ -41,33 +41,33 @@ class SettingsActivity : Activity() {
             setPadding(pad, pad, pad, pad)
         }
 
-        url = field(col, "URL Home Assistant (http://192.168.x.x:8123/lovelace/tablette)", prefs.url, InputType.TYPE_TEXT_VARIATION_URI)
-        host = field(col, "Hôte MQTT", prefs.mqttHost, InputType.TYPE_TEXT_VARIATION_URI)
-        port = field(col, "Port MQTT", prefs.mqttPort.toString(), InputType.TYPE_CLASS_NUMBER)
-        user = field(col, "Utilisateur MQTT", prefs.mqttUser, InputType.TYPE_CLASS_TEXT)
-        // Le mot de passe enregistré n'est jamais réaffiché : champ vide, laissé vide = inchangé.
+        url = field(col, "Home Assistant URL (http://192.168.x.x:8123/lovelace/tablet)", prefs.url, InputType.TYPE_TEXT_VARIATION_URI)
+        host = field(col, "MQTT host", prefs.mqttHost, InputType.TYPE_TEXT_VARIATION_URI)
+        port = field(col, "MQTT port", prefs.mqttPort.toString(), InputType.TYPE_CLASS_NUMBER)
+        user = field(col, "MQTT user", prefs.mqttUser, InputType.TYPE_CLASS_TEXT)
+        // The saved password is never shown again: empty field, left empty = unchanged.
         password = field(col,
-            if (prefs.mqttPassword.isBlank()) "Mot de passe MQTT" else "Mot de passe MQTT (enregistré, vide = inchangé)",
+            if (prefs.mqttPassword.isBlank()) "MQTT password" else "MQTT password (saved, empty = unchanged)",
             "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
-        deviceId = field(col, "Identifiant de l'appareil (device_id)", prefs.deviceId, InputType.TYPE_CLASS_TEXT)
+        deviceId = field(col, "Device identifier (device_id)", prefs.deviceId, InputType.TYPE_CLASS_TEXT)
 
-        col.addView(button("Enregistrer") { save() })
-        col.addView(button("Activer les droits administrateur (extinction de l'écran)") {
+        col.addView(button("Save") { save() })
+        col.addView(button("Enable device admin rights (screen off)") {
             startActivity(Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
                 .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin))
         })
-        col.addView(button("Exempter de l'optimisation batterie") {
+        col.addView(button("Exempt from battery optimization") {
             startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
                 Uri.parse("package:$packageName")))
         })
-        col.addView(button("Réglages EMUI : lancement des applis") { openEmuiAppLaunch() })
+        col.addView(button("EMUI settings: app launch") { openEmuiAppLaunch() })
 
         status = TextView(this).apply { setPadding(0, pad, 0, 0) }
         col.addView(status)
         col.addView(TextView(this).apply {
-            text = "Prérequis tablette : verrouillage de l'écran réglé sur « Aucun » " +
-                "(Paramètres → Sécurité → Verrouillage de l'écran). " +
-                "Paramètres → Batterie → Lancement d'applis → HA Panel → gestion manuelle, tout activé."
+            text = "Tablet prerequisites: screen lock set to \"None\" " +
+                "(Settings → Security → Screen lock). " +
+                "Settings → Battery → App launch → HA Panel → manage manually, enable everything."
             setPadding(0, pad, 0, 0)
         })
 
@@ -79,9 +79,9 @@ class SettingsActivity : Activity() {
         val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         val webView = WebView.getCurrentWebViewPackage()
-        status.text = "Droits admin : ${if (dpm.isAdminActive(admin)) "actifs" else "NON actifs"}\n" +
-            "Exemption batterie : ${if (pm.isIgnoringBatteryOptimizations(packageName)) "oui" else "NON"}\n" +
-            "WebView système : ${webView?.packageName ?: "?"} ${webView?.versionName ?: ""}"
+        status.text = "Device admin: ${if (dpm.isAdminActive(admin)) "active" else "NOT active"}\n" +
+            "Battery exemption: ${if (pm.isIgnoringBatteryOptimizations(packageName)) "yes" else "NO"}\n" +
+            "System WebView: ${webView?.packageName ?: "?"} ${webView?.versionName ?: ""}"
     }
 
     private fun save() {
@@ -92,10 +92,10 @@ class SettingsActivity : Activity() {
         if (password.text.isNotEmpty()) prefs.mqttPassword = password.text.toString()
         prefs.deviceId = deviceId.text.toString().trim().replace(Regex("[^A-Za-z0-9_-]"), "_")
         if (!prefs.isComplete) {
-            Toast.makeText(this, "URL, hôte MQTT et device_id sont obligatoires, ainsi que le mot de passe si un utilisateur MQTT est défini", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "URL, MQTT host and device_id are required, as is the password when an MQTT user is set", Toast.LENGTH_LONG).show()
             return
         }
-        // Le service relit la config et se reconnecte.
+        // The service re-reads the config and reconnects.
         startForegroundService(Intent(this, PanelService::class.java).setAction(Panel.ACTION_RESTART_MQTT))
         finish()
     }

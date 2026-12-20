@@ -3,12 +3,12 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Maison blanche, avec une tablette (écran) découpée au centre -->
+    <!-- White house with a tablet screen cut out in the centre -->
     <path
         android:fillColor="#FFFFFFFF"
         android:fillType="evenOdd"
         android:pathData="M54,24 L88,52 L80,52 L80,84 L28,84 L28,52 L20,52 Z M43,56 L65,56 Q67,56 67,58 L67,76 Q67,78 65,78 L43,78 Q41,78 41,76 L41,58 Q41,56 43,56 Z" />
-    <!-- Petit point : bouton de la tablette -->
+    <!-- Small dot: the tablet button -->
     <path
         android:fillColor="#FFFFFFFF"
         android:pathData="M54,72 m-1.6,0 a1.6,1.6 0 1,0 3.2,0 a1.6,1.6 0 1,0 -3.2,0" />

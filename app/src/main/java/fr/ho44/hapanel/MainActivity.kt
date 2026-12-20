@@ -53,7 +53,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
 
-        // Allumage de l'écran et affichage au-dessus du verrouillage.
+        // Turn the screen on and show above the lock screen.
         if (Build.VERSION.SDK_INT >= 27) {
             setTurnScreenOn(true)
             setShowWhenLocked(true)
@@ -67,7 +67,7 @@ class MainActivity : Activity() {
 
         root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         setContentView(root)
-        // Le système efface parfois les flags plein écran (focus d'un champ de saisie) : on les réapplique.
+        // The system sometimes clears the fullscreen flags (e.g. an input field gaining focus): re-apply them.
         @Suppress("DEPRECATION")
         window.decorView.setOnSystemUiVisibilityChangeListener { visibility ->
             if (visibility and View.SYSTEM_UI_FLAG_FULLSCREEN == 0) hideSystemBars()
@@ -111,7 +111,7 @@ class MainActivity : Activity() {
         if (hasFocus) hideSystemBars()
     }
 
-    @Deprecated("Retour : historique de la page, jamais de sortie de l'app")
+    @Deprecated("Back navigates the page history and never leaves the app")
     @Suppress("OVERRIDE_DEPRECATION")
     override fun onBackPressed() {
         web?.takeIf { it.canGoBack() }?.goBack()
@@ -127,7 +127,7 @@ class MainActivity : Activity() {
             View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
     }
 
-    /** Écran maintenu allumé tant que l'état demandé est ON ; luminosité de l'app. */
+    /** Screen kept on while the requested state is ON; app-level brightness. */
     private fun applyScreenState() {
         if (Panel.screenWanted) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -140,8 +140,8 @@ class MainActivity : Activity() {
     }
 
     /**
-     * Glissement de gauche à droite à deux doigts : ouvre les réglages. Les touchers restent
-     * transmis à la page, un glissement à un doigt continue donc d'aller au menu de HA.
+     * Two-finger left-to-right swipe: opens the settings. Touches are still passed
+     * to the page, so a one-finger swipe keeps reaching the HA menu.
      */
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         when (ev.actionMasked) {
@@ -188,7 +188,7 @@ class MainActivity : Activity() {
             }
 
             override fun onRenderProcessGone(v: WebView, detail: RenderProcessGoneDetail): Boolean {
-                // Le process de rendu est mort : on jette la WebView et on en recrée une.
+                // The render process died: discard the WebView and create a new one.
                 root.removeView(v)
                 v.destroy()
                 web = null

@@ -25,12 +25,12 @@ import com.hivemq.client.mqtt.mqtt3.Mqtt3AsyncClient
 import com.hivemq.client.mqtt.mqtt3.Mqtt3Client
 import org.json.JSONObject
 
-/** Service au premier plan : maintient la connexion MQTT et pilote l'écran. Tout s'exécute sur le thread principal. */
+/** Foreground service: keeps the MQTT connection and drives the screen. Everything runs on the main thread. */
 class PanelService : Service() {
 
     private lateinit var prefs: Prefs
     private val handler = Handler(Looper.getMainLooper())
-    // Publications MQTT : un thread dédié, car publish() peut bloquer l'appelant.
+    // MQTT publishes: a dedicated thread, because publish() can block the caller.
     private val ioThread = HandlerThread("hapanel-mqtt-publish").apply { start() }
     private val ioHandler = Handler(ioThread.looper)
     private var client: Mqtt3AsyncClient? = null
@@ -39,7 +39,7 @@ class PanelService : Service() {
     private val node get() = "hapanel_$id"
     private fun topic(path: String) = "hapanel/$id/$path"
 
-    // Dernières valeurs publiées (publication uniquement sur changement).
+    // Last published values (publish on change only).
     private var lastScreen: String? = null
     private var lastLevel = -1
     private var lastCharging: String? = null
@@ -47,7 +47,7 @@ class PanelService : Service() {
     private var charging = "OFF"
     private var publishedIcon: String? = null
 
-    /** Icône de batterie comme l'appli HA : mdi:battery-charging-XX en charge, mdi:battery-XX sinon. */
+    /** Battery icon like the HA app: mdi:battery-charging-XX when charging, mdi:battery-XX otherwise. */
     private fun batteryIcon(): String {
         if (level < 0) return "mdi:battery-unknown"
         val b = ((level + 5) / 10 * 10).coerceIn(0, 100)
@@ -72,7 +72,7 @@ class PanelService : Service() {
                     publishStates(force = false)
                 }
                 Intent.ACTION_SCREEN_ON -> {
-                    // Quelle que soit l'origine du réveil, on garde l'écran allumé.
+                    // Whatever woke the screen, keep it on.
                     Panel.screenWanted = true
                     broadcast(Panel.ACTION_APPLY)
                     publishStates(force = false)
@@ -85,7 +85,7 @@ class PanelService : Service() {
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)
-        val channel = NotificationChannel(CHANNEL, "Connexion Home Assistant", NotificationManager.IMPORTANCE_MIN)
+        val channel = NotificationChannel(CHANNEL, "Home Assistant connection", NotificationManager.IMPORTANCE_MIN)
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         val notification = Notification.Builder(this, CHANNEL)
             .setContentTitle("HA Panel")
@@ -119,7 +119,7 @@ class PanelService : Service() {
         super.onDestroy()
     }
 
-    // ---------------------------------------------------------------- connexion
+    // ---------------------------------------------------------------- connection
 
     private fun connect() {
         disconnect()
@@ -133,7 +133,7 @@ class PanelService : Service() {
             .serverPort(prefs.mqttPort)
             .automaticReconnectWithDefaultConfig()
             .addConnectedListener { handler.post { if (client != null) onConnected() } }
-            .addDisconnectedListener { ctx -> Log.w(TAG, "Déconnecté (${ctx.source}) : ${ctx.cause}") }
+            .addDisconnectedListener { ctx -> Log.w(TAG, "Disconnected (${ctx.source}): ${ctx.cause}") }
             .buildAsync()
         client = c
 
@@ -142,7 +142,7 @@ class PanelService : Service() {
             handler.post { onMessage(msg.topic.toString(), payload) }
         }
 
-        Log.i(TAG, "client construit, envoi du CONNECT")
+        Log.i(TAG, "client built, sending CONNECT")
         val connect = c.connectWith().keepAlive(20)
         if (prefs.mqttUser.isNotBlank()) {
             connect.simpleAuth().username(prefs.mqttUser).password(prefs.mqttPassword.toByteArray()).applySimpleAuth()
@@ -151,12 +151,12 @@ class PanelService : Service() {
             .qos(MqttQos.AT_LEAST_ONCE).retain(true).applyWillPublish()
             .send()
             .whenComplete { _, error ->
-                // La reconnexion automatique ne couvre pas un premier échec : on réessaie nous-mêmes.
+                // Automatic reconnect does not cover a first failure: retry ourselves.
                 if (error != null) {
-                    Log.w(TAG, "Connexion MQTT échouée : $error")
+                    Log.w(TAG, "MQTT connection failed: $error")
                     handler.postDelayed({ if (client === c) connect() }, 10_000)
                 } else {
-                    Log.i(TAG, "MQTT connecté")
+                    Log.i(TAG, "MQTT connected")
                 }
             }
     }
@@ -177,7 +177,7 @@ class PanelService : Service() {
     }
 
     private fun onConnected() {
-        Log.i(TAG, "onConnected : discovery + états")
+        Log.i(TAG, "onConnected: discovery + states")
         listOf(topic("screen/set"), topic("brightness/set"), topic("reload"), "homeassistant/status")
             .forEach { client?.subscribeWith()?.topicFilter(it)?.qos(MqttQos.AT_LEAST_ONCE)?.send() }
         publishDiscovery()
@@ -201,7 +201,7 @@ class PanelService : Service() {
         }
     }
 
-    // ---------------------------------------------------------------- écran
+    // ---------------------------------------------------------------- screen
 
     @Suppress("DEPRECATION")
     private fun screenOn() {
@@ -216,14 +216,14 @@ class PanelService : Service() {
 
     private fun screenOff() {
         Panel.screenWanted = false
-        broadcast(Panel.ACTION_APPLY) // l'activité retire FLAG_KEEP_SCREEN_ON
+        broadcast(Panel.ACTION_APPLY) // the activity clears FLAG_KEEP_SCREEN_ON
         handler.postDelayed({
             val dpm = getSystemService(DevicePolicyManager::class.java)
             if (dpm.isAdminActive(ComponentName(this, AdminReceiver::class.java))) dpm.lockNow()
         }, 150)
     }
 
-    // ---------------------------------------------------------------- publication
+    // ---------------------------------------------------------------- publishing
 
     private fun publishStates(force: Boolean) {
         val screen = if (getSystemService(PowerManager::class.java).isInteractive) "ON" else "OFF"
@@ -231,7 +231,7 @@ class PanelService : Service() {
         if (level >= 0 && (force || level != lastLevel)) { lastLevel = level; publish(topic("battery/level"), level.toString()) }
         if (force || charging != lastCharging) { lastCharging = charging; publish(topic("battery/charging"), charging) }
         if (force) publish(topic("brightness/state"), prefs.brightness.toString())
-        // Le champ icon n'existe que dans la config discovery : on la republie quand l'icône change.
+        // The icon only exists in the discovery config: republish it when the icon changes.
         if (!force && client?.state?.isConnected == true && batteryIcon() != publishedIcon) publishDiscovery()
     }
 
@@ -255,30 +255,30 @@ class PanelService : Service() {
             publish("homeassistant/$component/$node/$obj/config", config.toString())
         }
 
-        entity("switch", "ecran", "Écran") {
+        entity("switch", "ecran", "Screen") {
             put("state_topic", topic("screen/state")).put("command_topic", topic("screen/set"))
             put("icon", "mdi:tablet")
         }
-        entity("sensor", "batterie", "Batterie") {
+        entity("sensor", "batterie", "Battery") {
             put("state_topic", topic("battery/level")).put("device_class", "battery")
             put("unit_of_measurement", "%").put("state_class", "measurement")
             batteryIcon().also { publishedIcon = it; put("icon", it) }
         }
-        entity("binary_sensor", "en_charge", "En charge") {
+        entity("binary_sensor", "en_charge", "Charging") {
             put("state_topic", topic("battery/charging")).put("device_class", "battery_charging")
         }
-        entity("number", "luminosite", "Luminosité") {
+        entity("number", "luminosite", "Brightness") {
             put("state_topic", topic("brightness/state")).put("command_topic", topic("brightness/set"))
             put("min", 0).put("max", 255).put("step", 1).put("icon", "mdi:brightness-6")
         }
-        entity("button", "recharger", "Recharger") {
+        entity("button", "recharger", "Reload") {
             put("command_topic", topic("reload")).put("device_class", "restart")
         }
     }
 
     private fun publish(topic: String, payload: String) {
         val c = client ?: return
-        if (!c.state.isConnected) return // l'état complet est republié à chaque connexion
+        if (!c.state.isConnected) return // the full state is republished on every connection
         ioHandler.post {
             c.publishWith().topic(topic).payload(payload.toByteArray())
                 .qos(MqttQos.AT_LEAST_ONCE).retain(true).send()
