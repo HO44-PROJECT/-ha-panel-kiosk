@@ -2,5 +2,5 @@ package fr.ho44.hapanel
 
 import android.app.admin.DeviceAdminReceiver
 
-/** Nécessaire pour DevicePolicyManager.lockNow(). */
+/** Required for DevicePolicyManager.lockNow(). */
 class AdminReceiver : DeviceAdminReceiver()

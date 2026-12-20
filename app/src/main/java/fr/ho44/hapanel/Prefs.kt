@@ -2,7 +2,7 @@ package fr.ho44.hapanel
 
 import android.content.Context
 
-/** Configuration persistée (SharedPreferences). */
+/** Persisted configuration (SharedPreferences). */
 class Prefs(context: Context) {
     private val sp = context.applicationContext.getSharedPreferences("hapanel", Context.MODE_PRIVATE)
 
@@ -22,14 +22,14 @@ class Prefs(context: Context) {
         get() = sp.getString("mqttPassword", "") ?: ""
         set(v) = sp.edit().putString("mqttPassword", v).apply()
     var deviceId: String
-        get() = sp.getString("deviceId", "tablette") ?: "tablette"
+        get() = sp.getString("deviceId", "tablet") ?: "tablet"
         set(v) = sp.edit().putString("deviceId", v).apply()
-    /** Luminosité 0–255. */
+    /** Brightness 0–255. */
     var brightness: Int
         get() = sp.getInt("brightness", 255)
         set(v) = sp.edit().putInt("brightness", v).apply()
 
-    /** Un utilisateur MQTT sans mot de passe = config incomplète : pas de connexion tant qu'il manque. */
+    /** An MQTT user without a password means an incomplete config: no connection until it is set. */
     val isComplete: Boolean get() = url.isNotBlank() && mqttHost.isNotBlank() && deviceId.isNotBlank() &&
         (mqttUser.isBlank() || mqttPassword.isNotBlank())
 }

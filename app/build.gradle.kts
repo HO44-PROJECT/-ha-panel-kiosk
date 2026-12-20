@@ -20,6 +20,8 @@ android {
 
     buildTypes {
         release {
+            // Signed with the standard debug key so the APK is installable as is; use your own key to distribute widely.
+            signingConfig = signingConfigs.getByName("debug")
             optimization {
                 enable = false
             }

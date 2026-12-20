@@ -1,119 +1,121 @@
-# HA Panel — Spécification
+# HA Panel — Specification
 
-App Android kiosque pour afficher un dashboard Home Assistant sur une tablette murale, avec l'écran piloté par HA via MQTT.
-Elle remplace Fully Kiosk Browser (dont la licence Plus est payante) pour un usage simple et contrôlé.
+Android kiosk app that shows a Home Assistant dashboard on a wall-mounted tablet, with the screen driven by HA over MQTT.
+It replaces Fully Kiosk Browser (whose Plus license is paid) for a simple, controlled use.
 
-## Cible
+## Target
 
-- **Appareil** : Huawei MediaPad M5 lite 10, Android 8.0 (API 26), EMUI 8, non rooté
-- **Usage** : tablette fixée au mur, branchée en permanence (la charge est pilotée par HA avec une prise connectée, hors périmètre de l'app)
-- **Réseau** : LAN uniquement, broker MQTT déjà utilisé par HA
+- **Device**: Huawei MediaPad M5 lite 10, Android 8.0 (API 26), EMUI 8, not rooted
+- **Use**: tablet fixed to a wall, permanently plugged in (charging is handled by HA with a smart plug, out of the app's scope)
+- **Network**: LAN only, using the MQTT broker already used by HA
 
 ## Stack
 
-- Kotlin, **Views** (pas de Compose), un seul module `app`
-- `minSdk 26`, `targetSdk` = la dernière version stable supportée par l'AGP du projet
-- Package : `fr.ho44.hapanel`
-- MQTT : **HiveMQ MQTT Client** (`com.hivemq:hivemq-mqtt-client`). Vérifier qu'il est compatible avec minSdk 26 (core library desugaring si nécessaire). En cas de souci, proposer une alternative maintenue. Ne pas utiliser Paho Android Service, qui est abandonné.
-- Aucune dépendance superflue
+- Kotlin, **Views** (no Compose), a single `app` module
+- `minSdk 26`, `targetSdk` = the latest stable version supported by the project's AGP
+- Package: `fr.ho44.hapanel`
+- MQTT: **HiveMQ MQTT Client** (`com.hivemq:hivemq-mqtt-client`). Do not use Paho Android Service, which is abandoned.
+- No unnecessary dependency
 
-## Fonctionnalités v1
+## v1 features
 
-### 1. Affichage du dashboard
-- `MainActivity` affiche une `WebView` plein écran en mode immersif sticky (barres système masquées)
-- `javaScriptEnabled`, `domStorageEnabled` : indispensables pour que la session HA persiste (token stocké en localStorage)
-- L'URL HA est configurable (ex. `http://192.168.x.x:8123/lovelace/tablette`)
-- Rechargement automatique sur erreur réseau (backoff) et sur `onRenderProcessGone`
-- Navigation retour désactivée, pas de sortie accidentelle de l'app
+### 1. Dashboard display
+- `MainActivity` shows a fullscreen `WebView` in sticky immersive mode (system bars hidden)
+- `javaScriptEnabled`, `domStorageEnabled`: required for the HA session to persist (token stored in localStorage)
+- The HA URL is configurable (e.g. `http://192.168.x.x:8123/lovelace/tablet`)
+- Automatic reload on network error (backoff) and on `onRenderProcessGone`
+- Back navigates the page history and never leaves the app
 
-### 2. Mode kiosque / démarrage
-- L'app se déclare comme **launcher** (intent-filter `MAIN` + `HOME` + `DEFAULT`) pour démarrer au boot et revenir sur le bouton Home
-- Receiver `BOOT_COMPLETED` pour démarrer le service MQTT
+### 2. Kiosk mode / startup
+- The app declares itself as a **launcher** (`MAIN` + `HOME` + `DEFAULT` intent filter, plus `LAUNCHER` so it can be reopened) to start at boot and come back on the Home button
+- A `BOOT_COMPLETED` receiver starts the MQTT service
 
-### 3. Contrôle de l'écran
-- **Allumage** :
-  - API 26 : flags fenêtre `FLAG_TURN_SCREEN_ON | FLAG_SHOW_WHEN_LOCKED` (car `setTurnScreenOn`/`setShowWhenLocked` n'existent qu'à partir de l'API 27, donc check de version)
-  - plus un `WakeLock` bref avec `ACQUIRE_CAUSES_WAKEUP` pour réveiller l'écran depuis le service
-  - puis `FLAG_KEEP_SCREEN_ON` sur l'activité tant que l'état demandé est ON
-- **Extinction** : retirer `FLAG_KEEP_SCREEN_ON` puis `DevicePolicyManager.lockNow()`
-  - nécessite un `DeviceAdminReceiver` (policy `force-lock`) et un écran guidant l'activation des droits admin
-- **État réel** : `PowerManager.isInteractive`, plus un receiver `ACTION_SCREEN_ON`/`ACTION_SCREEN_OFF` pour publier l'état même si l'écran change hors MQTT
-- Prérequis côté tablette, à documenter dans l'écran de config : verrouillage de l'écran réglé sur « Aucun »
+### 3. Screen control
+- **Turn on**:
+  - API 26: window flags `FLAG_TURN_SCREEN_ON | FLAG_SHOW_WHEN_LOCKED` (`setTurnScreenOn`/`setShowWhenLocked` only exist from API 27, hence a version check)
+  - plus a short `WakeLock` with `ACQUIRE_CAUSES_WAKEUP` to wake the screen from the service
+  - then `FLAG_KEEP_SCREEN_ON` on the activity while the requested state is ON
+- **Turn off**: clear `FLAG_KEEP_SCREEN_ON` then `DevicePolicyManager.lockNow()`
+  - requires a `DeviceAdminReceiver` (`force-lock` policy) and a screen guiding the admin rights activation
+- **Actual state**: `PowerManager.isInteractive`, plus an `ACTION_SCREEN_ON`/`ACTION_SCREEN_OFF` receiver so the state is published even when the screen changes outside MQTT
+- Tablet prerequisite, documented in the settings screen: screen lock set to "None"
 
 ### 4. MQTT + HA Discovery
-- Le **service au premier plan** (notification persistante discrète) maintient la connexion MQTT
-  - reconnexion automatique
-  - `foregroundServiceType="specialUse"` déclaré pour les targetSdk récents
-- `node_id` = `hapanel_<device_id>`, où `device_id` est configurable (défaut : `tablette`)
-- **Availability** : `hapanel/<device_id>/status`, `online`/`offline` retained, avec `offline` en LWT
-- Entités publiées en discovery (`homeassistant/<component>/<node_id>/<object>/config`, retained), toutes rattachées à un même bloc `device` (nom, modèle, fabricant, `sw_version` = versionName) :
+- The **foreground service** (discreet persistent notification) keeps the MQTT connection
+  - automatic reconnection
+  - `foregroundServiceType="specialUse"` declared for recent targetSdk
+- `node_id` = `hapanel_<device_id>`, where `device_id` is configurable (default: `tablet`)
+- **Availability**: `hapanel/<device_id>/status`, `online`/`offline` retained, with `offline` as last will
+- Entities published through discovery (`homeassistant/<component>/<node_id>/<object>/config`, retained), all attached to one `device` block (name, model, manufacturer, `sw_version` = versionName):
 
-| Entité | Composant | Topics | Détails |
+| Entity | Component | Topics | Details |
 |---|---|---|---|
-| Écran | `switch` | state `hapanel/<id>/screen/state`, cmd `hapanel/<id>/screen/set` | payload `ON`/`OFF` |
-| Batterie | `sensor` | `hapanel/<id>/battery/level` | `device_class: battery`, `unit: %`, `state_class: measurement` |
-| En charge | `binary_sensor` | `hapanel/<id>/battery/charging` | `device_class: battery_charging` |
-| Luminosité | `number` | state/cmd `hapanel/<id>/brightness/...` | 0–255, appliquée via `window.attributes.screenBrightness` (pas de permission système) |
-| Recharger | `button` | cmd `hapanel/<id>/reload` | recharge la WebView |
+| Screen | `switch` | state `hapanel/<id>/screen/state`, cmd `hapanel/<id>/screen/set` | payload `ON`/`OFF` |
+| Battery | `sensor` | `hapanel/<id>/battery/level` | `device_class: battery`, `unit: %`, `state_class: measurement`, dynamic `icon` (`mdi:battery-charging-XX` / `mdi:battery-XX`) |
+| Charging | `binary_sensor` | `hapanel/<id>/battery/charging` | `device_class: battery_charging` |
+| Brightness | `number` | state/cmd `hapanel/<id>/brightness/...` | 0–255, applied through `window.attributes.screenBrightness` (no system permission) |
+| Reload | `button` | cmd `hapanel/<id>/reload` | reloads the WebView |
 
-- Batterie : écouter `ACTION_BATTERY_CHANGED` (sticky) et publier uniquement sur changement, en retained
-- Republier toutes les configs de discovery à chaque connexion, et quand HA publie `online` sur `homeassistant/status`
+- Object ids (and so entity ids) are `ecran`, `batterie`, `en_charge`, `luminosite`, `recharger`; they are kept as is for compatibility with existing installs
+- Battery: listen to `ACTION_BATTERY_CHANGED` (sticky) and publish on change only, retained
+- Republish all discovery configs on every connection, when HA publishes `online` on `homeassistant/status`, and when the battery icon changes
 
 ### 5. Configuration
-- Écran de réglages accessible par un **geste caché** (glissement de gauche à droite à deux doigts ; un glissement à un doigt reste transmis à la page), et automatiquement au premier lancement si la config est incomplète
-- Champs : URL HA, hôte/port/user/mot de passe MQTT, `device_id`
-- Stockage dans `SharedPreferences`
-- Boutons d'aide :
-  - activer les droits admin de l'appareil
-  - demander l'exemption d'optimisation batterie (`ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`)
-  - ouvrir les réglages EMUI de gestion des applis
+- Settings screen opened by a **hidden gesture** (two-finger swipe from left to right; a one-finger swipe is still passed to the page), and automatically on first launch when the config is incomplete
+- Fields: HA URL, MQTT host/port/user/password, `device_id`
+- The saved password is never displayed again (empty field = unchanged)
+- Stored in `SharedPreferences`
+- Helper buttons:
+  - enable the device admin rights
+  - request the battery optimization exemption (`ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`)
+  - open the EMUI app launch settings
 
-## Robustesse (EMUI)
-- EMUI tue agressivement les apps en arrière-plan, d'où le service au premier plan et l'exemption batterie
-- Documenter dans le README l'étape manuelle : Paramètres → Batterie → Lancement d'applis → HA Panel → gestion manuelle, tout activé
-- La WebView système doit être à jour (Android System WebView via le Play Store) : afficher sa version dans l'écran de config
+## Robustness (EMUI)
+- EMUI aggressively kills background apps, hence the foreground service and the battery exemption
+- The manual step is documented in the README: Settings → Battery → App launch → HA Panel → manage manually, everything enabled
+- The system WebView must be up to date (Android System WebView through the Play Store): its version is shown in the settings screen
 
-## Hors périmètre v1
-- Pilotage de la charge (géré dans HA : prise connectée + capteur batterie, coupure à 80 %, relance à 30 %)
-- Détection de mouvement par la caméra (on utilise un capteur de présence Zigbee existant)
-- TLS MQTT, multi-dashboards, mises à jour OTA
+## Out of scope for v1
+- Charge control (handled in HA: smart plug + battery sensor, cut at 80 %, restart at 30 %)
+- Motion detection through the camera (an existing Zigbee presence sensor is used)
+- MQTT TLS, multiple dashboards, OTA updates
 
-## Critères d'acceptation
-1. Après un reboot, la tablette démarre sur le dashboard sans intervention.
-2. L'appareil « HA Panel » apparaît dans HA avec ses 5 entités, et `offline` est signalé en moins de 1 min si l'app est tuée.
-3. `switch.turn_off` éteint l'écran en moins de 2 s. `switch.turn_on` le rallume directement sur le dashboard, sans écran de verrouillage.
-4. L'état du switch reste juste si l'écran s'éteint ou s'allume par le bouton physique.
-5. Le niveau de batterie remonte à chaque variation.
-6. La session HA survit à un reboot (pas de re-login).
-7. Après une coupure Wi-Fi ou un redémarrage du broker, MQTT et la WebView se reconnectent seuls.
+## Acceptance criteria
+1. After a reboot, the tablet starts on the dashboard without intervention.
+2. The "HA Panel" device appears in HA with its 5 entities, and `offline` is reported within 1 min if the app is killed.
+3. `switch.turn_off` turns the screen off in under 2 s. `switch.turn_on` turns it back on directly on the dashboard, without a lock screen.
+4. The switch state stays correct when the screen turns off or on through the physical button.
+5. The battery level is reported on every change.
+6. The HA session survives a reboot (no new login).
+7. After a Wi-Fi outage or a broker restart, MQTT and the WebView reconnect on their own.
 
-## Exemple d'usage côté HA
+## HA usage example
 
 ```yaml
-alias: Tablette - écran sur présence
+alias: Tablet - screen on presence
 mode: restart
 triggers:
   - trigger: state
-    entity_id: binary_sensor.presence_entree
+    entity_id: binary_sensor.entrance_presence
     to: "on"
     id: "on"
   - trigger: state
-    entity_id: binary_sensor.presence_entree
+    entity_id: binary_sensor.entrance_presence
     to: "off"
     for: "00:02:00"
     id: "off"
 actions:
   - action: "switch.turn_{{ trigger.id }}"
     target:
-      entity_id: switch.hapanel_tablette_ecran
+      entity_id: switch.hapanel_tablet_ecran
 ```
 
-## Méthode de travail
-- Avancer par étapes testables :
-  1. WebView kiosque
-  2. Contrôle écran + device admin
-  3. Service MQTT + discovery
-  4. Écran de config
-  5. Robustesse
-- À chaque étape : compilation OK, puis test sur la tablette via `adb`
-- Pas de code mort ni d'abstraction prématurée : app mono-activité, un service, un receiver admin, un receiver boot
+## Working method
+- Move forward in testable steps:
+  1. Kiosk WebView
+  2. Screen control + device admin
+  3. MQTT service + discovery
+  4. Settings screen
+  5. Robustness
+- At each step: build OK, then test on the tablet through `adb`
+- No dead code or premature abstraction: single activity, one service, one admin receiver, one boot receiver
