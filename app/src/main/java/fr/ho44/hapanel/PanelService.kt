@@ -20,6 +20,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
 import com.hivemq.client.mqtt.MqttGlobalPublishFilter
+import com.hivemq.client.mqtt.lifecycle.MqttDisconnectSource
 import com.hivemq.client.mqtt.datatypes.MqttQos
 import com.hivemq.client.mqtt.mqtt3.Mqtt3AsyncClient
 import com.hivemq.client.mqtt.mqtt3.Mqtt3Client
@@ -34,6 +35,8 @@ class PanelService : Service() {
     private val ioThread = HandlerThread("hapanel-mqtt-publish").apply { start() }
     private val ioHandler = Handler(ioThread.looper)
     private var client: Mqtt3AsyncClient? = null
+    // Keeps the CPU awake with the screen off, otherwise keepalives are missed and the broker drops us.
+    private var wakeLock: PowerManager.WakeLock? = null
 
     private var id = ""
     private val node get() = "hapanel_$id"
@@ -97,6 +100,8 @@ class PanelService : Service() {
         } else {
             startForeground(1, notification)
         }
+        wakeLock = getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "hapanel:mqtt").apply { acquire() }
         registerReceiver(stateReceiver, IntentFilter().apply {
             addAction(Intent.ACTION_BATTERY_CHANGED)
             addAction(Intent.ACTION_SCREEN_ON)
@@ -115,6 +120,7 @@ class PanelService : Service() {
     override fun onDestroy() {
         unregisterReceiver(stateReceiver)
         disconnect()
+        wakeLock?.let { if (it.isHeld) it.release() }
         ioThread.quitSafely()
         super.onDestroy()
     }
@@ -127,13 +133,26 @@ class PanelService : Service() {
         Log.i(TAG, "connect() -> ${prefs.mqttHost}:${prefs.mqttPort} user='${prefs.mqttUser}' id=$node")
         lastScreen = null; lastLevel = -1; lastCharging = null
 
-        val c = Mqtt3Client.builder()
+        // Credentials are read from Prefs on every (re)connection: each attempt rebuilds the client.
+        val user = prefs.mqttUser
+        val password = prefs.mqttPassword
+        val builder = Mqtt3Client.builder()
             .identifier(node)
             .serverHost(prefs.mqttHost)
             .serverPort(prefs.mqttPort)
-            .automaticReconnectWithDefaultConfig()
-            .addConnectedListener { handler.post { if (client != null) onConnected() } }
-            .addDisconnectedListener { ctx -> Log.w(TAG, "Disconnected (${ctx.source}): ${ctx.cause}") }
+        if (user.isNotBlank()) {
+            builder.simpleAuth().username(user).password(password.toByteArray()).applySimpleAuth()
+        }
+        lateinit var c: Mqtt3AsyncClient
+        c = builder
+            .addConnectedListener { handler.post { if (client === c) onConnected() } }
+            .addDisconnectedListener { ctx ->
+                Log.w(TAG, "Disconnected (${ctx.source}): ${ctx.cause}")
+                // No library auto-reconnect: rebuild the client so credentials are re-read and re-sent.
+                if (ctx.source != MqttDisconnectSource.USER) {
+                    handler.postDelayed({ if (client === c) connect() }, 10_000)
+                }
+            }
             .buildAsync()
         client = c
 
@@ -143,7 +162,7 @@ class PanelService : Service() {
         }
 
         Log.i(TAG, "client built, sending CONNECT")
-        val connect = c.connectWith().keepAlive(20)
+        val connect = c.connectWith().keepAlive(30)
         if (prefs.mqttUser.isNotBlank()) {
             connect.simpleAuth().username(prefs.mqttUser).password(prefs.mqttPassword.toByteArray()).applySimpleAuth()
         }
